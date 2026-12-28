@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  @sudobility/threejs_windows's native build, for a React Native Windows
+  (Composition) app project. Import it from the app's .vcxproj, after the C++
+  targets, with ThreejsWindowsDir pointing at this folder:
+
+    <Import Project="$(ThreejsWindowsDir)ThreejsWindows.targets" />
+
+  and register it from the app's IReactPackageProvider (see ThreejsWindows.h).
+
+  It compiles react-native-webgpu's C++ from the react-native-webgpu package
+  installed beside this one, minus the three files it replaces (windows/rnwgpu/
+  and windows/DawnBlobCache.cpp), plus this package's Windows sources. It
+  links Google's Windows build of Dawn, which the first build of each
+  configuration downloads (FetchDawn.ps1) into
+  %LOCALAPPDATA%\threejs_windows\dawn\ and checks against its SHA-256.
+
+  The pins below are also in src/core.ts; src/core.test.ts fails when they
+  disagree.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ThreejsWindowsDir Condition="'$(ThreejsWindowsDir)' == ''">$(MSBuildThisFileDirectory)</ThreejsWindowsDir>
+
+    <!-- react-native-webgpu: beside this package in the app's node_modules, or
+         in this package's own node_modules for a local checkout. -->
+    <ThreejsWindowsRNWebGPUDir Condition="'$(ThreejsWindowsRNWebGPUDir)' == '' And Exists('$(ThreejsWindowsDir)..\..\..\react-native-webgpu\package.json')">$(ThreejsWindowsDir)..\..\..\react-native-webgpu\</ThreejsWindowsRNWebGPUDir>
+    <ThreejsWindowsRNWebGPUDir Condition="'$(ThreejsWindowsRNWebGPUDir)' == '' And Exists('$(ThreejsWindowsDir)..\node_modules\react-native-webgpu\package.json')">$(ThreejsWindowsDir)..\node_modules\react-native-webgpu\</ThreejsWindowsRNWebGPUDir>
+    <ThreejsWindowsRNWebGPUCppDir>$(ThreejsWindowsRNWebGPUDir)cpp\</ThreejsWindowsRNWebGPUCppDir>
+
+    <!-- Pins: react-native-webgpu and the upstream files this package replaces. -->
+    <ThreejsWindowsRNWebGPUVersion>0.30.0</ThreejsWindowsRNWebGPUVersion>
+    <ThreejsWindowsWebGPURuntimeSha256>ae68987b41e4998d17f0250fec3f8dba2014a480cf3606510b683dec86b85544</ThreejsWindowsWebGPURuntimeSha256>
+    <ThreejsWindowsGPUSha256>d212143a9e3ba738db40a9c695aff9dd0bdddaea732e17a25bfd1a022caf139e</ThreejsWindowsGPUSha256>
+    <ThreejsWindowsDawnBlobCacheSha256>2380828f1fe4c866dd8baed16dd138a6677d20fb83c649a79398a7b6fd6922e1</ThreejsWindowsDawnBlobCacheSha256>
+
+    <!-- Pins: Dawn, Google's release build for Windows x64. -->
+    <ThreejsWindowsDawnTag>v20261026.205545</ThreejsWindowsDawnTag>
+    <ThreejsWindowsDawnCommit>5fbd545292cb7a4a9a275e322abec6007ffe2ae8</ThreejsWindowsDawnCommit>
+    <ThreejsWindowsDawnReleaseSha256>e6814ae86f7ca704903532004839cb4d46429d93647597fc1cefaa98820a46d7</ThreejsWindowsDawnReleaseSha256>
+    <ThreejsWindowsDawnDebugSha256>7d01f740349f74d235f7f88db68315bb3db5e9158cf8b16f4e3a8fced6bcc6d2</ThreejsWindowsDawnDebugSha256>
+
+    <!-- The Debug archive is built /MDd, the Release one /MD: the app's C
+         runtime decides which links. -->
+    <ThreejsWindowsDawnFlavor Condition="'$(ThreejsWindowsDawnFlavor)' == '' And '$(UseDebugLibraries)' == 'true'">Debug</ThreejsWindowsDawnFlavor>
+    <ThreejsWindowsDawnFlavor Condition="'$(ThreejsWindowsDawnFlavor)' == ''">Release</ThreejsWindowsDawnFlavor>
+    <ThreejsWindowsDawnSha256 Condition="'$(ThreejsWindowsDawnFlavor)' == 'Debug'">$(ThreejsWindowsDawnDebugSha256)</ThreejsWindowsDawnSha256>
+    <ThreejsWindowsDawnSha256 Condition="'$(ThreejsWindowsDawnFlavor)' != 'Debug'">$(ThreejsWindowsDawnReleaseSha256)</ThreejsWindowsDawnSha256>
+    <ThreejsWindowsDawnAsset>Dawn-$(ThreejsWindowsDawnCommit)-windows-latest-$(ThreejsWindowsDawnFlavor).tar.gz</ThreejsWindowsDawnAsset>
+    <ThreejsWindowsDawnUrl>https://github.com/google/dawn/releases/download/$(ThreejsWindowsDawnTag)/$(ThreejsWindowsDawnAsset)</ThreejsWindowsDawnUrl>
+
+    <!-- Outside node_modules, so a reinstall does not download 900 MB again. -->
+    <ThreejsWindowsDawnCacheDir Condition="'$(ThreejsWindowsDawnCacheDir)' == ''">$(LOCALAPPDATA)\threejs_windows\dawn\</ThreejsWindowsDawnCacheDir>
+    <ThreejsWindowsDawnDir>$(ThreejsWindowsDawnCacheDir)$(ThreejsWindowsDawnCommit)-$(ThreejsWindowsDawnFlavor)\</ThreejsWindowsDawnDir>
+
+    <_ThreejsWindowsIncludes>$(ThreejsWindowsDir);$(ThreejsWindowsDawnDir)include;$(ThreejsWindowsRNWebGPUCppDir);$(ThreejsWindowsRNWebGPUCppDir)rnwgpu;$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\api;$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\api\descriptors;$(ThreejsWindowsRNWebGPUCppDir)jsi</_ThreejsWindowsIncludes>
+    <_ThreejsWindowsDefines>NOMINMAX;WIN32_LEAN_AND_MEAN</_ThreejsWindowsDefines>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <Link>
+      <AdditionalDependencies>$(ThreejsWindowsDawnDir)lib\webgpu_dawn.lib;onecore_apiset.lib;dxguid.lib;user32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- Dawn's own link interface: empty object files in its static library. -->
+      <AdditionalOptions>/ignore:4221 %(AdditionalOptions)</AdditionalOptions>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemGroup>
+    <!-- react-native-webgpu's C++: every source Android's CMakeLists compiles
+         (rnwgpu/** and jsi/**), less the three this package replaces. -->
+    <_ThreejsWindowsUpstream Include="$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\**\*.cpp;$(ThreejsWindowsRNWebGPUCppDir)jsi\**\*.cpp"
+                             Exclude="$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\WebGPURuntime.cpp;$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\api\GPU.cpp;$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\DawnBlobCache.cpp" />
+    <ClCompile Include="@(_ThreejsWindowsUpstream)">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(_ThreejsWindowsIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(_ThreejsWindowsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Third-party code: its warnings are react-native-webgpu's to fix. -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <ObjectFileName>$(IntDir)threejs_windows_rnwgpu_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+
+    <!-- This package's sources: the patched copies and the Windows layer. -->
+    <ClCompile Include="$(ThreejsWindowsDir)rnwgpu\WebGPURuntime.cpp;$(ThreejsWindowsDir)rnwgpu\api\GPU.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(_ThreejsWindowsIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(_ThreejsWindowsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <ObjectFileName>$(IntDir)threejs_windows_patched_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="$(ThreejsWindowsDir)DawnBlobCache.cpp;$(ThreejsWindowsDir)ThreejsWindows.cpp;$(ThreejsWindowsDir)WebGPUModule.cpp;$(ThreejsWindowsDir)WebGPUView.cpp;$(ThreejsWindowsDir)WindowsPlatformContext.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(_ThreejsWindowsIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>$(_ThreejsWindowsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ObjectFileName>$(IntDir)threejs_windows_%(Filename).obj</ObjectFileName>
+    </ClCompile>
+    <ClInclude Include="$(ThreejsWindowsDir)SwapChainPanel.h;$(ThreejsWindowsDir)ThreejsWindows.h;$(ThreejsWindowsDir)WebGPUModule.h;$(ThreejsWindowsDir)WindowsPlatformContext.h" />
+  </ItemGroup>
+
+  <!-- Checks the inputs, then makes sure Dawn is on disk, before anything compiles. -->
+  <Target Name="ThreejsWindowsPrepare" BeforeTargets="ClCompile;Link">
+    <Error Condition="'$(Platform)' != 'x64'"
+           Text="threejs_windows: Dawn is published for Windows x64 only; this build is $(Platform)." />
+    <Error Condition="'$(ThreejsWindowsRNWebGPUDir)' == '' Or !Exists('$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\RNWebGPUManager.cpp')"
+           Text="threejs_windows: react-native-webgpu $(ThreejsWindowsRNWebGPUVersion) was not found next to @sudobility/threejs_windows. Add it to the app's dependencies, or set ThreejsWindowsRNWebGPUDir." />
+
+    <ReadLinesFromFile File="$(ThreejsWindowsRNWebGPUDir)package.json">
+      <Output TaskParameter="Lines" ItemName="_ThreejsWindowsRNWebGPUPackageLines" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_ThreejsWindowsRNWebGPUPackage>@(_ThreejsWindowsRNWebGPUPackageLines)</_ThreejsWindowsRNWebGPUPackage>
+    </PropertyGroup>
+    <Error Condition="!$(_ThreejsWindowsRNWebGPUPackage.Contains('&quot;version&quot;: &quot;$(ThreejsWindowsRNWebGPUVersion)&quot;'))"
+           Text="threejs_windows: it is built for react-native-webgpu $(ThreejsWindowsRNWebGPUVersion), and $(ThreejsWindowsRNWebGPUDir) holds another version. Install react-native-webgpu@$(ThreejsWindowsRNWebGPUVersion)." />
+
+    <GetFileHash Files="$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\WebGPURuntime.cpp" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_ThreejsWindowsHashRuntime" />
+    </GetFileHash>
+    <GetFileHash Files="$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\api\GPU.cpp" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_ThreejsWindowsHashGPU" />
+    </GetFileHash>
+    <GetFileHash Files="$(ThreejsWindowsRNWebGPUCppDir)rnwgpu\DawnBlobCache.cpp" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_ThreejsWindowsHashBlobCache" />
+    </GetFileHash>
+    <!-- MSBuild compares strings case-insensitively, so hex case does not matter. -->
+    <Error Condition="'$(_ThreejsWindowsHashRuntime)' != '$(ThreejsWindowsWebGPURuntimeSha256)' Or '$(_ThreejsWindowsHashGPU)' != '$(ThreejsWindowsGPUSha256)' Or '$(_ThreejsWindowsHashBlobCache)' != '$(ThreejsWindowsDawnBlobCacheSha256)'"
+           Text="threejs_windows: react-native-webgpu's WebGPURuntime.cpp, api/GPU.cpp or DawnBlobCache.cpp is not the file this package's Windows copies were made from. Reinstall react-native-webgpu@$(ThreejsWindowsRNWebGPUVersion)." />
+
+    <Exec Condition="!Exists('$(ThreejsWindowsDawnDir).complete')"
+          Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(ThreejsWindowsDir)FetchDawn.ps1&quot; -Url &quot;$(ThreejsWindowsDawnUrl)&quot; -Sha256 $(ThreejsWindowsDawnSha256) -Destination &quot;$(ThreejsWindowsDawnDir.TrimEnd('\'))&quot;" />
+    <Error Condition="!Exists('$(ThreejsWindowsDawnDir)lib\webgpu_dawn.lib')"
+           Text="threejs_windows: Dawn is missing from $(ThreejsWindowsDawnDir) after the download step." />
+  </Target>
+</Project>

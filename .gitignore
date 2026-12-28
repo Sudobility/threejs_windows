@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tgz
+*.log
+coverage/
+*.tsbuildinfo
+.DS_Store
+.claude/settings.local.json
+# Dawn, downloaded by windows/FetchDawn.ps1 on the first Windows build
+windows/dawn/
