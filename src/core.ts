@@ -115,9 +115,9 @@ export const RNWGPU_OVERRIDES: readonly RnwgpuOverride[] = [
  * hash pins the upstream file the replacement was written against.
  *
  * - `rnwgpu/DawnBlobCache.cpp` keeps Dawn's pipeline cache on disk with
- *   POSIX calls (`stat`, `mkdir`, `getpid`). `windows/DawnBlobCache.cpp`
- *   runs with the cache off, as upstream does when no directory is set, and
- *   keeps its background writer queue.
+ *   POSIX calls (`stat`, `mkdir`, `getpid`). `windows/DawnBlobCache.cpp` is
+ *   the same cache (limits, entry format, tidying, background writer) on
+ *   `std::filesystem`, kept in `%LOCALAPPDATA%\<app>\webgpu-dawn`.
  */
 export const RNWGPU_REPLACED: readonly RnwgpuOverride[] = [
   {

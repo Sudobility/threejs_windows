@@ -212,6 +212,55 @@ describe('native build', () => {
   });
 });
 
+describe('Windows headers', () => {
+  // minwindef.h (via <windows.h>) defines IN and OUT as empty macros, which
+  // breaks rnwgpu/api/Convertors.h's `template <typename OUT, typename IN>`.
+  // A file that includes both must include react-native-webgpu's first.
+  const rnwgpuHeaders = new Set(
+    filesUnder(join(upstreamCpp, 'rnwgpu'), '.h').map(p => p.split('/').pop())
+  );
+  const own = readdirSync(windowsDir).filter(f => f.endsWith('.cpp'));
+
+  it.each(own)('%s includes react-native-webgpu before <windows.h>', file => {
+    const includes = [
+      ...read(windowsDir, file).matchAll(/^#include [<"]([^>"]+)[>"]/gm),
+    ].map(m => m[1] as string);
+    const windows = includes.findIndex(i =>
+      /^(windows|minwindef|shlobj)\.h$/.test(i)
+    );
+    if (windows === -1) return;
+    const after = includes
+      .slice(windows + 1)
+      .filter(i => rnwgpuHeaders.has(i.split('/').pop()));
+    expect(after, `${file}: ${after.join(', ')}`).toEqual([]);
+  });
+
+  it('declares IUnknown before C++/WinRT in the view', () => {
+    const includes = [
+      ...read(windowsDir, 'WebGPUView.cpp').matchAll(
+        /^#include [<"]([^>"]+)[>"]/gm
+      ),
+    ].map(m => m[1] as string);
+    const unknwn = includes.indexOf('unknwn.h');
+    const firstWinrt = includes.findIndex(
+      i => i.startsWith('winrt/') || i === 'ThreejsWindows.h'
+    );
+    expect(unknwn).toBeGreaterThan(-1);
+    expect(unknwn).toBeLessThan(firstWinrt);
+  });
+
+  it('defines the free functions upstream leaves to each platform', () => {
+    // Declared in NativeBufferViewRegistry.h, defined only for Android in
+    // cpp/ and in apple/: Windows must link its own.
+    expect(read(upstreamCpp, 'rnwgpu', 'NativeBufferViewRegistry.h')).toContain(
+      'void waitForSharedFence('
+    );
+    expect(read(windowsDir, 'SharedFence.cpp')).toMatch(
+      /void waitForSharedFence\(/
+    );
+  });
+});
+
 describe('names react-native-webgpu looks for', () => {
   it('registers the module under react-native-webgpu’s name', () => {
     const spec = read(upstream, 'src', 'NativeWebGPUModule.ts');

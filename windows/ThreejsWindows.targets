@@ -87,7 +87,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <ObjectFileName>$(IntDir)threejs_windows_patched_%(Filename).obj</ObjectFileName>
     </ClCompile>
-    <ClCompile Include="$(ThreejsWindowsDir)DawnBlobCache.cpp;$(ThreejsWindowsDir)ThreejsWindows.cpp;$(ThreejsWindowsDir)WebGPUModule.cpp;$(ThreejsWindowsDir)WebGPUView.cpp;$(ThreejsWindowsDir)WindowsPlatformContext.cpp">
+    <ClCompile Include="$(ThreejsWindowsDir)DawnBlobCache.cpp;$(ThreejsWindowsDir)SharedFence.cpp;$(ThreejsWindowsDir)ThreejsWindows.cpp;$(ThreejsWindowsDir)WebGPUModule.cpp;$(ThreejsWindowsDir)WebGPUView.cpp;$(ThreejsWindowsDir)WindowsPlatformContext.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(_ThreejsWindowsIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>$(_ThreejsWindowsDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>

@@ -11,16 +11,32 @@
 //   2. When JS configures the canvas, Dawn creates a swap chain for
 //      composition and hands it to the panel, which posts it here; the view
 //      wraps it in a composition surface and paints its visual with it.
-//   3. Layout changes resize the registry entry; unmounting detaches the
-//      surface and removes the entry.
+//   3. Layout changes resize the registry entry. Unmounting switches the
+//      entry to offscreen rendering and keeps it, as Android does when its
+//      surface goes away: the JS context holds that entry, so a remount
+//      attaches a new surface to it. Destroying the view, or a new
+//      contextId, detaches and removes the entry.
 //
 // Sizes given to the registry are in DIPs, like Apple's points: the canvas's
 // pixel size is set from JS (clientWidth * PixelRatio), and the brush
 // stretches the swap chain over the visual, which RNW sizes in pixels.
 
-#include "ThreejsWindows.h"
+// Include order matters here:
+// - react-native-webgpu's headers come first, before anything that includes
+//   <windows.h>: minwindef.h defines IN and OUT as empty macros, and
+//   rnwgpu/api/Convertors.h names template parameters IN and OUT.
+// - <unknwn.h> comes before any C++/WinRT header: C++/WinRT supports classic
+//   COM interfaces (SwapChainPanel's IWinUISwapChainPanelNative) only when
+//   IUnknown is declared before winrt/base.h, and WIN32_LEAN_AND_MEAN keeps
+//   <windows.h> from declaring it.
+#include "RNWebGPUManager.h"
+#include "SurfaceRegistry.h"
+#include "WebGPURuntime.h"
 
 #include <windows.h>
+#include <unknwn.h>
+
+#include "ThreejsWindows.h"
 
 #include <winrt/Microsoft.ReactNative.Composition.h>
 #include <winrt/Microsoft.UI.Composition.h>
@@ -28,11 +44,8 @@
 
 #include <NativeModules.h>
 
-#include "RNWebGPUManager.h"
-#include "SurfaceRegistry.h"
 #include "SwapChainPanel.h"
 #include "WebGPUModule.h"
-#include "WebGPURuntime.h"
 
 namespace ThreejsWindows {
 
@@ -99,7 +112,7 @@ class WebGPUViewImpl
                        const RN::ComponentView &) {
       if (auto self = weak.get()) {
         self->m_mounted = false;
-        self->Detach();
+        self->Detach(/* keepEntry = */ true);
       }
     });
     view.Destroying([weak = get_weak()](
@@ -158,20 +171,26 @@ class WebGPUViewImpl
     if (!manager) return;
 
     try {
+      // Each attach has a generation: a swap chain posted for an earlier
+      // panel (Dawn hands it over on its own thread, so the post can land
+      // after a detach and the next attach) is dropped rather than shown.
+      const uint64_t generation = ++m_generation;
       auto panel = winrt::make_self<SwapChainPanel>(
-          [weak = get_weak(),
-           dispatcher = m_dispatcher](winrt::com_ptr<IDXGISwapChain> chain) {
+          [weak = get_weak(), dispatcher = m_dispatcher,
+           generation](winrt::com_ptr<IDXGISwapChain> chain) {
             if (!dispatcher) return;
-            dispatcher.Post([weak, chain]() {
-              if (auto self = weak.get()) self->Show(chain);
+            dispatcher.Post([weak, chain, generation]() {
+              if (auto self = weak.get()) self->Show(chain, generation);
             });
           });
 
       // The registry owns one reference to the panel, given up through the
       // releaser when Dawn is done with the surface, as MetalView does with
-      // its layer.
-      winrt::com_ptr<::IUnknown> unknown = panel.as<::IUnknown>();
-      void *nativeSurface = unknown.detach();
+      // its layer. The interface pointer is the object's IUnknown (single
+      // inheritance); Dawn only calls QueryInterface on it.
+      IWinUISwapChainPanelNative *raw = panel.get();
+      raw->AddRef();
+      void *nativeSurface = static_cast<::IUnknown *>(raw);
 
       auto &runtime = rnwgpu::WebGPURuntime::shared();
       auto gpu = runtime.instance();
@@ -202,8 +221,9 @@ class WebGPUViewImpl
   }
 
   /** Paints the visual with Dawn's swap chain. UI thread. */
-  void Show(const winrt::com_ptr<IDXGISwapChain> &chain) noexcept {
-    if (!m_visual) return;
+  void Show(const winrt::com_ptr<IDXGISwapChain> &chain,
+            uint64_t generation) noexcept {
+    if (!m_visual || !m_panel || generation != m_generation) return;
     if (!chain) {
       m_visual.Brush(nullptr);
       return;
@@ -222,18 +242,30 @@ class WebGPUViewImpl
     }
   }
 
-  void Detach() noexcept {
-    if (m_attachedId > 0) {
-      auto &registry = rnwgpu::SurfaceRegistry::getInstance();
-      if (auto info = registry.getSurfaceInfo(m_attachedId)) {
-        info->detachSurface();
-      }
-      registry.removeSurfaceInfo(m_attachedId);
-      m_attachedId = 0;
-    }
+  /**
+   * Gives the surface back. With `keepEntry` (an unmount) the registry entry
+   * stays and renders offscreen until a surface attaches again; otherwise it
+   * is removed.
+   */
+  void Detach(bool keepEntry = false) noexcept {
+    // Disconnected first, so that the swap chain Dawn clears while it
+    // releases the surface is not forwarded to a view that is going away.
     if (m_panel) {
       m_panel->Disconnect();
       m_panel = nullptr;
+    }
+    ++m_generation;
+    if (m_attachedId > 0) {
+      auto &registry = rnwgpu::SurfaceRegistry::getInstance();
+      if (auto info = registry.getSurfaceInfo(m_attachedId)) {
+        if (keepEntry) {
+          info->switchToOffscreen();
+        } else {
+          info->detachSurface();
+        }
+      }
+      if (!keepEntry) registry.removeSurfaceInfo(m_attachedId);
+      m_attachedId = 0;
     }
     if (m_visual) m_visual.Brush(nullptr);
   }
@@ -245,6 +277,7 @@ class WebGPUViewImpl
   winrt::com_ptr<SwapChainPanel> m_panel;
   int32_t m_contextId = 0;
   int32_t m_attachedId = 0;
+  uint64_t m_generation = 0;
   // Treated as mounted until RNW says otherwise: the first attach must not
   // depend on the order of the Mounted event and the first layout.
   bool m_mounted = true;

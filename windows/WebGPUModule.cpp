@@ -1,18 +1,65 @@
+// react-native-webgpu's headers before <windows.h>: minwindef.h defines IN
+// and OUT as empty macros, and rnwgpu/api/Convertors.h names template
+// parameters IN and OUT.
+#include "DawnBlobCache.h"
+#include "RNWebGPUManager.h"
+
 #include "WebGPUModule.h"
 
 #include <windows.h>
+#include <shlobj.h>
 
+#include <filesystem>
 #include <mutex>
+#include <string>
 #include <utility>
 
-#include "RNWebGPUManager.h"
 #include "WindowsPlatformContext.h"
+
+// SHGetKnownFolderPath.
+#pragma comment(lib, "shell32.lib")
 
 namespace ThreejsWindows {
 
 namespace RN = winrt::Microsoft::ReactNative;
 
 namespace {
+
+// Where Dawn keeps the pipelines it compiles, so a relaunch does not compile
+// them again (see DawnBlobCache): %LOCALAPPDATA%\<executable name>\webgpu-dawn,
+// UTF-8. A packaged app's writes there are redirected into its package's
+// LocalCache folder by Windows, so this serves packaged and unpackaged apps
+// alike. Empty when either folder cannot be found: the cache stays off.
+std::string CacheDirectory() noexcept {
+  try {
+    PWSTR localAppData = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT,
+                                    nullptr, &localAppData))) {
+      return {};
+    }
+    std::filesystem::path dir(localAppData);
+    CoTaskMemFree(localAppData);
+    std::wstring module(MAX_PATH, L'\0');
+    for (;;) {
+      const DWORD length = GetModuleFileNameW(
+          nullptr, module.data(), static_cast<DWORD>(module.size()));
+      if (length == 0) {
+        return {};
+      }
+      if (length < module.size()) {
+        module.resize(length);
+        break;
+      }
+      module.resize(module.size() * 2);
+    }
+    dir /= std::filesystem::path(module).stem();
+    dir /= L"webgpu-dawn";
+    const std::u8string utf8 = dir.u8string();
+    return std::string(utf8.begin(), utf8.end());
+  } catch (...) {
+    return {};
+  }
+}
 
 struct InstalledManager {
   std::shared_ptr<rnwgpu::RNWebGPUManager> manager;
@@ -101,6 +148,10 @@ bool WebGPUModule::install() noexcept {
     slot.runtime = nullptr;
   }
   stale.reset();
+
+  // Before the manager, as on iOS and Android: devices made from here on
+  // chain the cache. Setting it again on a reload is harmless.
+  rnwgpu::DawnBlobCache::setDirectory(CacheDirectory());
 
   try {
     auto platformContext = std::make_shared<WindowsPlatformContext>();

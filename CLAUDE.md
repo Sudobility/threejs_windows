@@ -42,6 +42,12 @@ react-native-webgpu's own native names so its JavaScript and three.js's
   `windows_canvas_rn` (`LineScene.cpp`) and React Native Windows' own sources
   (`Microsoft.ReactNative/Fabric/Composition/`); check an API there before
   assuming it. Clangd errors on `windows/` here are expected.
+- **Include react-native-webgpu's headers before `<windows.h>`**, and
+  `<unknwn.h>` before any C++/WinRT header (tests enforce both): minwindef.h's
+  empty `IN`/`OUT` macros break `rnwgpu/api/Convertors.h`, and C++/WinRT only
+  supports the classic COM panel interface when IUnknown comes first.
+- **Unmount keeps the registry entry** (`switchToOffscreen`); only destroy
+  or a new `contextId` removes it. The JS context holds the entry.
 - **Dawn is downloaded, never committed or published** (`windows/dawn/` is
   ignored and excluded from `files`). x64 only.
 

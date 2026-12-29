@@ -26,9 +26,13 @@ supplies its native half.
 | The WebGPU API (adapters, devices, buffers, textures, pipelines, compute, render passes, queries) | `createImageBitmap(Blob)`: pass bytes instead (`await blob.arrayBuffer()`) |
 | `<Canvas>`, `getContext('webgpu')`, `configure`, presenting | `drawElementImageToTexture` (view snapshots) |
 | `createImageBitmap` from bytes (WIC: PNG, JPEG, BMP, GIF, TIFF, ICO, installed codecs) | Video frames, video players, native buffers, shared texture memory, shared fences |
-| `requestAnimationFrame` paced by the compositor | A disk pipeline cache (shaders compile at each launch) |
+| `requestAnimationFrame` paced by the compositor, and Dawn's pipeline cache on disk (`%LOCALAPPDATA%\<app>\webgpu-dawn`) | |
 
 Windows x64 only: Google publishes no ARM64 build of Dawn.
+
+Shaders compile with the system's FXC (`d3dcompiler_47.dll`) unless the app
+ships DXC (`dxcompiler.dll`, `dxil.dll`) next to its executable, in which
+case Dawn prefers it. Dawn's archive contains no DLLs.
 
 ## Windows setup
 
@@ -88,7 +92,8 @@ cache, for example).
     surface and choose Direct3D 12 (upstream asks for Vulkan on every
     non-Apple platform, which cannot present to a composition swap chain).
   - `rnwgpu/DawnBlobCache.cpp` is POSIX-only; `windows/DawnBlobCache.cpp`
-    implements its header with the cache off.
+    implements its header with `std::filesystem`: the same cache, limits and
+    entry format, in `%LOCALAPPDATA%\<app executable>\webgpu-dawn`.
 - **Dawn** is Google's `v20261026.205545` Windows build (commit `5fbd545`).
   Its WebGPU headers are byte-identical to those react-native-webgpu 0.30.0
   compiles against (commit `1716e88`, 15 commits earlier).

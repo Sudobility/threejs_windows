@@ -1,6 +1,6 @@
 {
   "name": "@sudobility/threejs_windows",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "WebGPU for React Native Windows: Dawn (Direct3D 12) bound to a Composition view, so react-native-webgpu and three.js's WebGPURenderer run on Windows",
   "type": "module",
   "main": "./dist/index.js",

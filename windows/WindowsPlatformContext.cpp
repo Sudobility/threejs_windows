@@ -1,3 +1,5 @@
+// react-native-webgpu's headers before <windows.h> (its IN/OUT macros).
+#include "AnimationFrames.h"
 #include "WindowsPlatformContext.h"
 
 #include <windows.h>
@@ -17,8 +19,6 @@
 #include <thread>
 #include <utility>
 #include <vector>
-
-#include "AnimationFrames.h"
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "dwmapi.lib")
